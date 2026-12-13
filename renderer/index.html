@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Flex-FTR — Flex Timer Recorder</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">FLEX<span>·</span>FTR <em id="appVer" class="ver"></em></div>
+    <div class="sub">Flex Timer Recorder</div>
+  </div>
+
+  <div class="radio-box">
+    <label>Radio
+      <select id="radioSelect"><option value="">— discovered radios —</option></select>
+    </label>
+    <label>IP
+      <input id="radioIp" placeholder="192.168.1.50" spellcheck="false">
+    </label>
+    <button id="connectBtn" class="btn primary">Connect</button>
+    <span id="connPill" class="pill off">Offline</span>
+  </div>
+
+  <div class="station-box">
+    <label>Station
+      <select id="stationSelect">
+        <option value="auto">Auto (bind to SmartSDR)</option>
+        <option value="headless">Headless (no SmartSDR)</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="right">
+    <div class="credit">Flex-FTR by <b>K5WH</b> · questions: <a id="zoomLink" href="http://www.k5wh.net/zoom" title="K5WH 24/7 ham radio help on Zoom">www.k5wh.net/zoom</a></div>
+    <div class="clocks">
+      <div><span class="ck-l">LOCAL</span><span id="clkLocal">--:--:--</span></div>
+      <div><span class="ck-l">UTC</span><span id="clkUtc">--:--:--</span></div>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="card editor">
+    <div class="card-h">
+      <h2 id="editorTitle">New schedule</h2>
+      <span id="editingTag" class="tag hidden">editing</span>
+    </div>
+
+    <div class="grid">
+      <label class="span2">Name
+        <input id="fName" placeholder="e.g. 20m FT8 overnight" maxlength="60">
+      </label>
+
+      <label class="span2">Frequency
+        <div class="row">
+          <select id="fPreset"></select>
+          <div class="freq-wrap"><input id="fFreq" type="number" step="0.0001" min="0.03" max="2000" value="14.074"><span>MHz</span></div>
+        </div>
+      </label>
+
+      <label>Mode
+        <select id="fMode">
+          <option>USB</option><option>LSB</option><option selected>DIGU</option><option>DIGL</option>
+          <option>AM</option><option>SAM</option><option>FM</option><option>NFM</option><option>DFM</option>
+          <option>CW</option><option>RTTY</option><option>FDVU</option><option>FDVL</option>
+        </select>
+      </label>
+
+      <label>Slice
+        <select id="fSlice">
+          <option>A</option><option>B</option><option>C</option><option>D</option>
+          <option>E</option><option>F</option><option>G</option><option>H</option>
+        </select>
+      </label>
+
+      <label>Date
+        <input id="fDate" type="date">
+      </label>
+
+      <label>Repeat
+        <select id="fRepeat"><option value="once">Once</option><option value="daily">Daily</option></select>
+      </label>
+
+      <label>Start time <span class="tb" data-tb></span>
+        <input id="fStart" type="time">
+      </label>
+
+      <label>Stop time <span class="tb" data-tb></span>
+        <input id="fStop" type="time">
+      </label>
+    </div>
+
+    <div class="rec-panel">
+      <button id="recToggle" class="rec-toggle" aria-pressed="false"><span class="dot"></span><span id="recLabel">Audio capture OFF</span></button>
+      <div id="recOpts" class="rec-opts disabled">
+        <label>Format
+          <select id="fFormat"><option value="mp3">MP3</option><option value="wav">WAV (16-bit PCM)</option></select>
+        </label>
+        <label id="brWrap">Kbps
+          <select id="fBitrate"><option>32</option><option>48</option><option selected>64</option><option>96</option><option>128</option></select>
+        </label>
+        <label>DAX ch
+          <select id="fDax"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+        </label>
+        <label class="span-all">Save to
+          <div class="row">
+            <input id="fFolder" spellcheck="false">
+            <button id="browseBtn" class="btn">Browse…</button>
+            <button id="openBtn" class="btn ghost" title="Open folder">Open</button>
+          </div>
+        </label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="saveBtn" class="btn primary">Add schedule</button>
+      <button id="startBtn" class="btn go">▶ Start now</button>
+      <button id="stopBtn" class="btn stop">■ Stop</button>
+      <button id="clearBtn" class="btn ghost">New</button>
+    </div>
+    <p id="formMsg" class="msg"></p>
+  </section>
+
+  <section class="card list">
+    <div class="card-h">
+      <h2>Schedules</h2>
+      <div class="card-tools">
+        <label class="inline">Times in
+          <select id="timeBase"><option value="local">Local</option><option value="utc">UTC</option></select>
+        </label>
+        <label class="inline chk"><input type="checkbox" id="createSlice"> Create slice if missing</label>
+        <button id="stopAllBtn" class="btn stop sm">■ Stop all</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="tbl">
+        <thead><tr>
+          <th></th><th>Name</th><th>Frequency</th><th>Mode</th><th>Slice</th><th>When</th><th>Capture</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div id="empty" class="empty">No schedules yet. Fill in the form and click <b>Add schedule</b>.</div>
+    </div>
+
+    <div class="slices">
+      <h3>Radio slices</h3>
+      <div id="sliceChips" class="chips"><span class="muted">Not connected</span></div>
+    </div>
+  </section>
+
+  <section class="card logcard">
+    <div class="card-h"><h2>Activity</h2></div>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script src="presets.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

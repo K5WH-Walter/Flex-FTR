@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * Flex-FTR fake radio — a tiny SmartSDR API simulator for testing without hardware.
+ *   node tools/fake-radio.js [--host 127.0.0.1]
+ * Speaks the TCP API on 4992, accepts udp_register on 4993, sends discovery
+ * packets, and streams a 1 kHz tone (float32 stereo VITA-49, 24 kHz) for DAX.
+ */
+const net = require('net');
+const dgram = require('dgram');
+
+const HOST = process.argv.includes('--host') ? process.argv[process.argv.indexOf('--host') + 1] : '127.0.0.1';
+const GUI = { handle: 0x11111111, id: 'AAAAAAAA-1111-2222-3333-444444444444' };
+const slices = { 0: { letter: 'A', freq: 14.074, mode: 'DIGU', dax: 0 }, 1: { letter: 'B', freq: 7.074, mode: 'DIGU', dax: 0 } };
+const streams = new Map(); // id -> {ch}
+let nextStream = 0x04000008, udpTarget = null, nextSlice = 2;
+
+const udp = dgram.createSocket('udp4');
+udp.on('message', (m, r) => {
+  const t = m.toString();
+  if (t.startsWith('client udp_register')) { udpTarget = { port: r.port, address: r.address }; console.log('udp_register from', r.address, r.port); }
+});
+udp.bind(4993, HOST);
+
+function sliceStatus(i) {
+  const s = slices[i];
+  return `slice ${i} in_use=1 RF_frequency=${s.freq.toFixed(6)} mode=${s.mode} dax=${s.dax} index_letter=${s.letter} client_handle=0x${(s.owner || GUI.handle).toString(16).toUpperCase()}`;
+}
+
+const server = net.createServer((sock) => {
+  const handle = (0x20000000 + Math.floor(Math.random() * 0xffff)).toString(16).toUpperCase();
+  const S = (msg) => sock.write(`S${handle}|${msg}\n`);
+  sock.write('V1.4.0.0\n');
+  sock.write(`H${handle}\n`);
+  let buf = '';
+  sock.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      const m = /^C(\d+)\|(.*)$/.exec(line); if (!m) continue;
+      const [, seq, cmd] = m;
+      let code = 0, msg = '';
+      const a = cmd.split(' ');
+      console.log('<-', cmd);
+      if (cmd === 'sub client all') S(`client 0x${GUI.handle.toString(16).toUpperCase()} connected local_ptt=1 client_id=${GUI.id} program=SmartSDR-Win station=K5WH\x7fShack`);
+      else if (cmd === 'sub slice all') for (const k of Object.keys(slices)) S(sliceStatus(k));
+      else if (a[0] === 'client' && a[1] === 'udpport') udpTarget = udpTarget || { port: Number(a[2]), address: sock.remoteAddress.replace('::ffff:', '') };
+      else if (cmd === 'client gui') msg = 'BBBBBBBB-0000-0000-0000-000000000000';
+      else if (cmd.startsWith('display panafall create')) msg = '0x40000000';
+      else if (a[0] === 'slice' && a[1] === 'create') {
+        const kv = Object.fromEntries(a.slice(2).map((t) => t.split('=')));
+        const idx = nextSlice++;
+        slices[idx] = { letter: String.fromCharCode(65 + idx), freq: Number(kv.freq), mode: kv.mode, dax: 0, owner: parseInt(handle, 16) };
+        msg = String(idx); S(sliceStatus(idx));
+      } else if (a[0] === 'slice' && a[1] === 'tune') {
+        if (!slices[a[2]]) code = 0x50000016; else { slices[a[2]].freq = Number(a[3]); S(sliceStatus(a[2])); }
+      } else if (a[0] === 'slice' && a[1] === 'set') {
+        const s = slices[a[2]]; if (!s) code = 0x50000016;
+        else { for (const t of a.slice(3)) { const [k, v] = t.split('='); if (k === 'mode') s.mode = v; if (k === 'dax') s.dax = Number(v); } S(sliceStatus(a[2])); }
+      } else if (cmd.startsWith('stream create type=dax_rx')) {
+        const ch = Number(/dax_channel=(\d+)/.exec(cmd)[1]);
+        const id = nextStream++; streams.set(id, { ch, phase: 0 });
+        msg = '0x' + id.toString(16).toUpperCase();
+      } else if (a[0] === 'stream' && a[1] === 'remove') streams.delete(parseInt(a[2], 16));
+      sock.write(`R${seq}|${code.toString(16).toUpperCase().padStart(8, '0')}|${msg}\n`);
+    }
+  });
+  sock.on('error', () => {});
+  sock.on('close', () => { streams.clear(); });
+});
+server.listen(4992, HOST, () => console.log(`Fake FlexRadio on ${HOST}:4992`));
+
+// DAX: 128 stereo float32 frames every ~5.33 ms (24 kHz) -> send 4 packets every 21.33 ms
+const FRAMES = 128;
+let pktCount = 0;
+setInterval(() => {
+  if (!udpTarget) return;
+  for (const [id, st] of streams) for (let p = 0; p < 4; p++) {
+    const words = 7 + FRAMES * 2;
+    const b = Buffer.alloc(words * 4);
+    b.writeUInt32BE((0x1 << 28) | (1 << 27) | (3 << 22) | (1 << 20) | ((pktCount++ & 0xf) << 16) | words, 0);
+    b.writeUInt32BE(id, 4); b.writeUInt32BE(0x00001C2D, 8); b.writeUInt32BE(0x534C03E3, 12);
+    for (let i = 0; i < FRAMES; i++) {
+      const v = 0.3 * Math.sin(st.phase); st.phase += 2 * Math.PI * (500 + 250 * st.ch) / 24000;
+      b.writeFloatBE(v, 28 + i * 8); b.writeFloatBE(v, 32 + i * 8);
+    }
+    udp.send(b, udpTarget.port, udpTarget.address);
+  }
+}, (4 * FRAMES / 24000) * 1000);
+
+// discovery broadcast
+const disc = dgram.createSocket('udp4');
+disc.bind(() => {
+  try { disc.setBroadcast(true); } catch (_) {}
+  setInterval(() => {
+    const txt = `discovery_protocol_version=3.0.0.2 model=FLEX-8600 serial=0000-0000-0000-0001 version=4.1.3.39644 nickname=FakeFlex callsign=K5WH ip=${HOST} port=4992 status=Available`;
+    const hdr = Buffer.alloc(28); hdr.writeUInt32BE(0x38500000 | Math.ceil((28 + txt.length) / 4), 0); hdr.writeUInt32BE(0x800, 4);
+    disc.send(Buffer.concat([hdr, Buffer.from(txt)]), 4992, HOST === '127.0.0.1' ? '127.0.0.1' : '255.255.255.255');
+  }, 1000);
+});

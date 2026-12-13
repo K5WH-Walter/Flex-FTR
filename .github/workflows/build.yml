@@ -1,0 +1,70 @@
+name: Build Flex-FTR
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flex-ftr-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Flex-FTR ${{ github.ref_name }}
+          body: |
+            **Flex-FTR — Flex Timer Recorder** by K5WH
+            Scheduled slice tuning and DAX audio recording (MP3/WAV) for FlexRadio 6000 / 8000 / Aurora.
+
+            | Platform | File |
+            |---|---|
+            | Windows installer | `Flex-FTR-Setup-*.exe` |
+            | Windows portable (no install) | `Flex-FTR-Portable-*.exe` |
+            | macOS Apple Silicon | `Flex-FTR-*-arm64.dmg` |
+            | macOS Intel | `Flex-FTR-*-x64.dmg` |
+            | Linux | `.AppImage` or `.deb` |
+
+            macOS builds are unsigned. If macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app` in Terminal.
+
+            Questions: [www.k5wh.net/zoom](http://www.k5wh.net/zoom) — the K5WH ham radio help channel, open 24/7.
+          files: out/*
