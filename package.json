@@ -1,7 +1,7 @@
 {
   "name": "flex-ftr",
   "productName": "Flex-FTR",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Flex-FTR \u2014 Flex Timer Recorder: scheduled tuning and DAX audio recording (MP3/WAV) for FlexRadio 6000/8000/Aurora",
   "main": "main.js",
   "author": {

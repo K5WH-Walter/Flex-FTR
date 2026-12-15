@@ -9,13 +9,47 @@ permissions:
   contents: write
 
 jobs:
+  # 1) Create the GitHub release up front (tag pushes only)
+  release:
+    name: Create release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Create release (or keep the existing one)
+        run: |
+          cat > notes.md <<'NOTES'
+          **Flex-FTR — Flex Timer Recorder** by K5WH
+          Scheduled slice tuning and DAX audio recording (MP3/WAV) for FlexRadio 6000 / 8000 / Aurora.
+
+          | Platform | File |
+          |---|---|
+          | Windows installer | `Flex-FTR-Setup-*.exe` |
+          | Windows portable (no install) | `Flex-FTR-Portable-*.exe` |
+          | macOS Apple Silicon | `Flex-FTR-*-arm64.dmg` |
+          | macOS Intel | `Flex-FTR-*-x64.dmg` |
+          | Linux | `.AppImage` or `.deb` |
+
+          Each platform's files are added as soon as that build finishes; macOS can lag when GitHub's Mac runners are busy.
+          macOS builds are unsigned. If macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app` in Terminal.
+
+          Questions: [www.k5wh.net/zoom](http://www.k5wh.net/zoom) — the K5WH ham radio help channel, open 24/7.
+          NOTES
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Flex-FTR $GITHUB_REF_NAME" --notes-file notes.md
+
+  # 2) Build each platform and upload its files to the release as soon as it is done
   build:
     name: Build (${{ matrix.os }})
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,34 +71,13 @@ jobs:
             dist/*.AppImage
             dist/*.deb
           if-no-files-found: error
-
-  release:
-    name: Publish release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-      - run: ls -la out
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: Flex-FTR ${{ github.ref_name }}
-          body: |
-            **Flex-FTR — Flex Timer Recorder** by K5WH
-            Scheduled slice tuning and DAX audio recording (MP3/WAV) for FlexRadio 6000 / 8000 / Aurora.
-
-            | Platform | File |
-            |---|---|
-            | Windows installer | `Flex-FTR-Setup-*.exe` |
-            | Windows portable (no install) | `Flex-FTR-Portable-*.exe` |
-            | macOS Apple Silicon | `Flex-FTR-*-arm64.dmg` |
-            | macOS Intel | `Flex-FTR-*-x64.dmg` |
-            | Linux | `.AppImage` or `.deb` |
-
-            macOS builds are unsigned. If macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app` in Terminal.
-
-            Questions: [www.k5wh.net/zoom](http://www.k5wh.net/zoom) — the K5WH ham radio help channel, open 24/7.
-          files: out/*
+      - name: Upload to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.exe dist/*.dmg dist/*.AppImage dist/*.deb)
+          echo "Uploading: ${files[*]}"
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber -R "$GITHUB_REPOSITORY"
