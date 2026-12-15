@@ -152,3 +152,10 @@ td.nm { max-width: 150px; }
 #radioIp { width: 120px; }
 .clocks { font-size: 16px; gap: 10px; }
 @media (max-width: 1320px) { .brand .sub { display: none; } #radioSelect { width: 170px; } #stationSelect { width: 150px; } }
+
+.txline { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12.5px; }
+.txline input { accent-color: var(--rec); width: 15px; height: 15px; }
+.txb { font: 700 10.5px var(--mono); color: #ff9aa4; background: rgba(255,77,94,.14); padding: 2px 5px; border-radius: 4px; }
+.st.rectx { color: #ffb020; }
+.pill.tx { background: var(--rec); border-color: var(--rec); color: #fff; font-weight: 700; letter-spacing: 1px; animation: pulse 1s infinite; }
+.stc { white-space: normal; min-width: 130px; max-width: 200px; }

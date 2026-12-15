@@ -19,6 +19,10 @@ The app shows the same credit and Zoom link in its top-right corner, and the ver
 - **Start ▶ / Stop ■ buttons** for ad-hoc control of any entry, plus **Stop all**
 - **Audio capture toggle** per schedule — off = tune only, on = record the slice's DAX audio
 - **Format**: MP3 (default, 32–128 kbps) or WAV (16-bit PCM), 24 kHz mono
+- **Include my transmit audio** (per schedule): while you transmit on that slice, the recording switches
+  from the receive audio to your own transmit audio (from the radio's DAX MIC stream), then back to receive
+  when you unkey — so one file holds both sides of the QSO. Adjustable TX level (−12 to +12 dB).
+  A red **TX** light shows in the header while you transmit.
 - **Save-to folder** per schedule (Browse… / Open)
 - Times in **Local or UTC** (switch in the Schedules panel)
 - Station binding: **Auto** (binds to your running SmartSDR / Maestro), a specific station, or **Headless**
@@ -39,6 +43,12 @@ Flex-FTR talks directly to the radio's SmartSDR TCP API (port 4992). At start ti
 
 Because audio comes over the network from the radio, **you do not need the DAX driver or SmartSDR DAX
 panel running** on the recording PC, and it works on Windows, macOS and Linux.
+
+For transmit audio, Flex-FTR also opens the radio's **DAX MIC** stream and watches the radio's transmit
+state. It records your TX audio only while the radio is transmitting *and* that slice is the TX slice.
+The DAX MIC stream carries the radio's selected mic input (front mic, balanced, line or PC audio),
+so set your normal mic level in SmartSDR. If it sounds too loud or quiet next to the receive audio,
+adjust the TX audio level for that schedule.
 
 DAX channel defaults to the slice number (A→1, B→2 …). Use different DAX channels for simultaneous recordings.
 

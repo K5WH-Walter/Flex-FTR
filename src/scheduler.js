@@ -51,7 +51,23 @@ class Scheduler extends EventEmitter {
     this.retryAt = new Map();
     this.timer = null;
     radio.on('audio', (streamId, samples) => {
-      for (const r of this.runs.values()) if (r.streamId === streamId && r.rec) { r.rec.write(samples); r.samples += samples.length; }
+      const micId = this.radio.micStreamId;
+      for (const r of this.runs.values()) {
+        if (!r.rec) continue;
+        const txNow = r.txCapture && this.radio.transmitting && this.radio.isTxSlice(r.sliceIdx);
+        if (streamId === r.streamId && !txNow) {          // receive audio
+          r.rec.write(samples); r.samples += samples.length;
+        } else if (txNow && streamId === micId) {         // my transmit audio
+          let out = samples;
+          if (r.txGain !== 1) { out = new Float32Array(samples.length); for (let i = 0; i < samples.length; i++) out[i] = samples[i] * r.txGain; }
+          r.rec.write(out); r.samples += samples.length; r.txSamples += samples.length;
+        }
+      }
+    });
+    radio.on('tx', (on) => {
+      const caps = [...this.runs.values()].filter((r) => r.rec && r.txCapture);
+      if (caps.length) this.log(on ? '⇧ TX — recording your transmit audio' : '⇩ RX — back to receive audio');
+      this.emit('update');
     });
     radio.on('disconnected', () => {
       for (const [id, r] of this.runs) if (r.rec) this.log(`Radio link lost during "${this.label(id)}" — recording paused`);
@@ -134,7 +150,8 @@ class Scheduler extends EventEmitter {
     if (this.runs.has(id)) return;
     const e = this.entries.find((x) => x.id === id);
     if (!e) throw new Error('Unknown schedule entry');
-    const run = { id, auto, until, startedAt: Date.now(), samples: 0, rec: null, streamId: null, file: null, sliceIdx: null, error: null };
+    const run = { id, auto, until, startedAt: Date.now(), samples: 0, txSamples: 0, rec: null, streamId: null, file: null, sliceIdx: null, error: null,
+      txCapture: !!(e.record && e.txAudio), txGain: Math.pow(10, (Number(e.txGainDb) || 0) / 20), micHeld: false };
     this.runs.set(id, run);
     this.emit('update');
     try {
@@ -147,10 +164,16 @@ class Scheduler extends EventEmitter {
         run.rec = createRecorder(e, DAX_SAMPLE_RATE);
         run.file = run.rec.file;
         run.streamId = await this.radio.createDaxStream(e.dax);
-        this.log(`● Recording DAX ${e.dax} → ${run.file}`);
+        if (run.txCapture) {
+          try { await this.radio.acquireMic(); run.micHeld = true; }
+          catch (err) { run.txCapture = false; this.log(`⚠ Transmit audio not available (${err.message}) — recording receive only`); }
+        }
+        this.log(`● Recording DAX ${e.dax}${run.txCapture ? ' + my TX audio (DAX MIC)' : ''} → ${run.file}`);
       }
     } catch (err) {
       if (run.rec) { try { await run.rec.close(); } catch (_) {} }
+      if (run.streamId) await this.radio.removeStream(run.streamId).catch(() => {});
+      if (run.micHeld) await this.radio.releaseMic().catch(() => {});
       this.runs.delete(id);
       this.emit('update');
       throw err;
@@ -170,10 +193,12 @@ class Scheduler extends EventEmitter {
       if (w && !w.past && now >= w.start && now < w.stop && e.lastRunKey !== w.key) { e.lastRunKey = w.key; this.store.save(); }
     }
     if (run.streamId) await this.radio.removeStream(run.streamId);
+    if (run.micHeld) await this.radio.releaseMic();
     if (run.rec) {
       try { await run.rec.close(); } catch (e) { this.log(`Closing file failed: ${e.message}`); }
       const secs = Math.round(run.samples / DAX_SAMPLE_RATE);
-      this.log(`■ "${this.label(id)}" stopped (${why}) — ${secs}s of audio saved to ${run.file}`);
+      const txs = Math.round(run.txSamples / DAX_SAMPLE_RATE);
+      this.log(`■ "${this.label(id)}" stopped (${why}) — ${secs}s of audio${run.txCapture ? ` (${txs}s of it your TX)` : ''} saved to ${run.file}`);
       if (run.samples === 0) this.log('⚠ No audio arrived. Check DAX is enabled for the station and that UDP from the radio is not blocked by a firewall.');
     } else this.log(`■ "${this.label(id)}" stopped (${why})`);
     this.emit('update');
@@ -189,12 +214,13 @@ class Scheduler extends EventEmitter {
       const run = this.runs.get(e.id);
       let status = 'Idle', next = null;
       if (run) {
-        status = run.rec ? 'Recording' : 'On air';
+        const txNow = run.txCapture && this.radio.transmitting && this.radio.isTxSlice(run.sliceIdx);
+        status = run.rec ? (txNow ? 'Recording TX' : 'Recording') : 'On air';
         return Object.assign({}, e, {
           status, running: true, file: run.file,
           elapsed: Math.round((now - run.startedAt) / 1000),
           audioSecs: Math.round(run.samples / DAX_SAMPLE_RATE),
-          bytes: run.rec ? run.rec.bytes : 0, until: run.until,
+          bytes: run.rec ? run.rec.bytes : 0, until: run.until, txSecs: Math.round(run.txSamples / DAX_SAMPLE_RATE),
         });
       }
       const w = windowFor(e, now, utc);

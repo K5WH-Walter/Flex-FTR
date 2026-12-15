@@ -81,6 +81,9 @@ class FlexRadio extends EventEmitter {
     this.connected = false;
     this.udpRegTimer = null;
     this.pingTimer = null;
+    this.txState = 'READY';       // interlock state
+    this.transmitting = false;
+    this.mic = null;              // shared DAX MIC stream {id, refs}
   }
 
   connect(host, port = API_PORT, timeoutMs = 6000) {
@@ -101,6 +104,7 @@ class FlexRadio extends EventEmitter {
           await this.send('sub radio all');
           await this.send('sub client all');
           await this.send('sub slice all');
+          await this.send('sub tx all').catch(() => {});
           await this._openUdp();
           this.pingTimer = setInterval(() => this.send('ping').catch(() => {}), 10000);
           this.emit('connected', { host, version: this.version, handle: this.handle });
@@ -177,6 +181,13 @@ class FlexRadio extends EventEmitter {
         this.clients.set(key, Object.assign(this.clients.get(key) || {}, { handle: hex(key) }, kv));
       }
       this.emit('clients', this.guiClients());
+    } else if (kind === 'interlock') {
+      const kv = parseKV(tok.slice(1));
+      if (kv.state) {
+        this.txState = kv.state;
+        const tx = kv.state === 'TRANSMITTING' || kv.state === 'UNKEY_REQUESTED';
+        if (tx !== this.transmitting) { this.transmitting = tx; this.emit('tx', tx); }
+      }
     } else if (kind === 'radio') {
       Object.assign(this.radioInfo, parseKV(tok.slice(1)));
     }
@@ -242,7 +253,7 @@ class FlexRadio extends EventEmitter {
     return [...this.slices.values()].map((s) => ({
       index: s.index, letter: s.index_letter || String.fromCharCode(65 + s.index),
       freq: s.RF_frequency ? Number(s.RF_frequency) : null, mode: s.mode || '',
-      dax: s.dax || '0', owner: s.client_handle || '',
+      dax: s.dax || '0', owner: s.client_handle || '', tx: s.tx === '1',
       mine: !!this.boundHandle() && sameHandle(s.client_handle, this.boundHandle()),
     }));
   }
@@ -282,6 +293,32 @@ class FlexRadio extends EventEmitter {
     await this.sendOk(`slice tune ${idx} ${Number(freqMHz).toFixed(6)}`);
     if (mode) await this.sendOk(`slice set ${idx} mode=${mode}`);
     if (daxCh != null) await this.sendOk(`slice set ${idx} dax=${daxCh}`);
+  }
+
+  /** true if this slice is the transmit slice (or the radio does not report it) */
+  isTxSlice(idx) {
+    const all = [...this.slices.values()];
+    if (!all.some((s) => s.tx !== undefined)) return true;
+    const s = this.slices.get(idx);
+    return !!s && s.tx === '1';
+  }
+
+  /* ---- DAX MIC (transmit audio), shared by all recordings ---- */
+  get micStreamId() { return this.mic ? this.mic.id : null; }
+  async acquireMic() {
+    if (this.mic) { this.mic.refs++; return this.mic.id; }
+    this._udpRegister();
+    const r = await this.sendOk('stream create type=dax_mic');
+    const id = parseInt(r.msg.trim(), 16) >>> 0;
+    if (!id) throw new Error(`Unexpected DAX MIC stream reply: ${r.msg}`);
+    this.mic = { id, refs: 1 };
+    return id;
+  }
+  async releaseMic() {
+    if (!this.mic) return;
+    if (--this.mic.refs > 0) return;
+    const id = this.mic.id; this.mic = null;
+    await this.removeStream(id);
   }
 
   /* ---- DAX audio ---- */

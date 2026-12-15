@@ -21,6 +21,7 @@ function log(msg) {
 function state() {
   return {
     connected: radio.connected,
+    transmitting: radio.transmitting,
     host: radio.host,
     version: radio.version,
     radioName: radio.radioInfo.nickname || radio.radioInfo.model || '',

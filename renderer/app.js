@@ -51,7 +51,10 @@ function setRec(on) {
   $('recLabel').textContent = recOn ? 'Audio capture ON' : 'Audio capture OFF';
   $('recOpts').classList.toggle('disabled', !recOn);
 }
-function syncFormat() { $('brWrap').style.display = $('fFormat').value === 'mp3' ? '' : 'none'; }
+function syncFormat() {
+  $('brWrap').style.display = $('fFormat').value === 'mp3' ? '' : 'none';
+  $('txGainWrap').style.display = $('fTx').checked ? '' : 'none';
+}
 
 /* ---------------- form ---------------- */
 function defaults() {
@@ -62,7 +65,7 @@ function defaults() {
     id: null, name: '', freq: 14.074, mode: 'DIGU', slice: 'A', dax: 1,
     date: dateStr(t, u), start: timeStr(t, u), stop: timeStr(t2, u), repeat: 'once',
     record: true, format: (S && S.settings.defaultFormat) || 'mp3', bitrate: (S && S.settings.bitrate) || 64,
-    folder: (S && S.settings.defaultFolder) || '',
+    folder: (S && S.settings.defaultFolder) || '', txAudio: false, txGainDb: 0,
   };
 }
 function fillForm(e) {
@@ -72,6 +75,7 @@ function fillForm(e) {
   $('fMode').value = e.mode; $('fSlice').value = e.slice; $('fDax').value = String(e.dax || 1);
   $('fDate').value = e.date; $('fStart').value = e.start; $('fStop').value = e.stop; $('fRepeat').value = e.repeat || 'once';
   setRec(e.record); $('fFormat').value = e.format || 'mp3'; $('fBitrate').value = String(e.bitrate || 64); $('fFolder').value = e.folder || '';
+  $('fTx').checked = !!e.txAudio; $('fTxGain').value = String(e.txGainDb || 0);
   syncFormat();
   $('saveBtn').textContent = editingId ? 'Save changes' : 'Add schedule';
   $('editorTitle').textContent = editingId ? (e.name || 'Schedule') : 'New schedule';
@@ -84,6 +88,7 @@ function readForm() {
     slice: $('fSlice').value, dax: Number($('fDax').value), date: $('fDate').value, start: $('fStart').value,
     stop: $('fStop').value, repeat: $('fRepeat').value, record: recOn, format: $('fFormat').value,
     bitrate: Number($('fBitrate').value), folder: $('fFolder').value.trim(),
+    txAudio: $('fTx').checked, txGainDb: Number($('fTxGain').value),
   };
   if (editingId && S) { const cur = S.entries.find((x) => x.id === editingId); if (cur) e.enabled = cur.enabled; }
   return e;
@@ -110,15 +115,15 @@ async function save() {
 
 /* ---------------- table ---------------- */
 function statusCell(e) {
-  const cls = { Recording: 'rec', 'On air': 'air', Scheduled: 'sch', Done: 'done', Expired: 'exp', Disabled: 'dis', 'Starting…': 'air' }[e.status] || '';
+  const cls = { Recording: 'rec', 'Recording TX': 'rectx', 'On air': 'air', Scheduled: 'sch', Done: 'done', Expired: 'exp', Disabled: 'dis', 'Starting…': 'air' }[e.status] || '';
   let extra = '';
   if (e.running) {
-    extra = `<div class="sub">${hms(e.elapsed)}${e.record ? ' · ' + size(e.bytes) : ''}${e.until ? ' · ends ' + timeStr(new Date(e.until), utc()) : ' · manual'}</div>`;
+    extra = `<div class="sub">${hms(e.elapsed)}${e.record ? ' · ' + size(e.bytes) : ''}${e.txAudio && e.txSecs ? ' · TX ' + hms(e.txSecs).replace(/^00:/, '') : ''}${e.until ? ' · ends ' + timeStr(new Date(e.until), utc()) : ' · manual'}</div>`;
   } else if (e.next) {
     const s = Math.round((e.next - S.now) / 1000);
     extra = `<div class="sub">in ${s > 86400 ? Math.floor(s / 86400) + 'd ' : ''}${hms(s % 86400)}</div>`;
   }
-  return `<span class="st ${cls}">${e.status === 'Recording' ? '● ' : ''}${e.status}</span>${extra}`;
+  return `<span class="st ${cls}">${e.status.startsWith('Recording') ? '● ' : ''}${e.status}</span>${extra}`;
 }
 function renderTable() {
   const tb = $('tbody');
@@ -132,8 +137,8 @@ function renderTable() {
       <td>${esc(e.mode)}</td>
       <td class="mono">${esc(e.slice)}</td>
       <td class="mono when">${e.repeat === 'daily' ? '<span class="rpt">DAILY</span>' : esc(e.date)}<div>${esc(e.start)}–${esc(e.stop)}</div></td>
-      <td>${e.record ? `<span class="fmt">${e.format.toUpperCase()}</span> <span class="muted">DAX ${e.dax}</span>` : '<span class="muted">tune only</span>'}</td>
-      <td>${statusCell(e)}</td>
+      <td>${e.record ? `<span class="fmt">${e.format.toUpperCase()}</span> <span class="muted">DAX ${e.dax}</span>${e.txAudio ? ' <span class="txb" title="Includes my transmit audio">+TX</span>' : ''}` : '<span class="muted">tune only</span>'}</td>
+      <td class="stc">${statusCell(e)}</td>
       <td class="acts">
         ${e.running ? '<button class="ib stop" data-a="stop" title="Stop">■</button>' : '<button class="ib go" data-a="start" title="Start now">▶</button>'}
         ${e.file ? '<button class="ib" data-a="show" title="Show file">📂</button>' : ''}
@@ -185,6 +190,7 @@ function renderHeader() {
   pill.className = 'pill ' + (S.connected ? 'on' : 'off');
   pill.textContent = S.connected ? `${S.radioName || 'Radio'} · ${S.host}` : 'Offline';
   $('connectBtn').textContent = S.connected ? 'Disconnect' : 'Connect';
+  $('txPill').classList.toggle('hidden', !(S.connected && S.transmitting));
 
   const st = $('stationSelect');
   const want = S.settings.station || 'auto';
@@ -236,6 +242,7 @@ $('stopAllBtn').addEventListener('click', async () => { await api.stopAll(); ref
 
 /* ---------------- editor buttons ---------------- */
 $('recToggle').addEventListener('click', () => setRec(!recOn));
+$('fTx').addEventListener('change', syncFormat);
 $('fFormat').addEventListener('change', () => { syncFormat(); api.saveSettings({ defaultFormat: $('fFormat').value }); });
 $('fSlice').addEventListener('change', () => { $('fDax').value = String($('fSlice').value.charCodeAt(0) - 64); });
 $('browseBtn').addEventListener('click', async () => {

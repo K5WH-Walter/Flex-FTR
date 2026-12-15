@@ -22,6 +22,7 @@
     </label>
     <button id="connectBtn" class="btn primary">Connect</button>
     <span id="connPill" class="pill off">Offline</span>
+    <span id="txPill" class="pill tx hidden">TX</span>
   </div>
 
   <div class="station-box">
@@ -104,6 +105,15 @@
         </label>
         <label>DAX ch
           <select id="fDax"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+        </label>
+        <label class="span-all chk txrow">
+          <span class="txline"><input type="checkbox" id="fTx"> Include my transmit audio <span class="muted">(DAX MIC)</span></span>
+        </label>
+        <label id="txGainWrap" class="span-all">TX audio level
+          <select id="fTxGain">
+            <option value="-12">−12 dB</option><option value="-6">−6 dB</option><option value="0" selected>0 dB (as received)</option>
+            <option value="6">+6 dB</option><option value="12">+12 dB</option>
+          </select>
         </label>
         <label class="span-all">Save to
           <div class="row">
