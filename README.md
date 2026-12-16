@@ -2,11 +2,16 @@
 
 A scheduled tuner and audio recorder for FlexRadio Systems FLEX-6000 / FLEX-8000 / Aurora radios.
 Think "VCR timer" for your Flex: pick a frequency, mode and slice, set a start and stop time, and Flex-FTR
-sets up the radio when the time arrives and (optionally) records the received audio to **MP3** (default) or **WAV**.
+sets up the radio when the time arrives and (optionally) records the audio to **MP3** (default) or **WAV**
+and transcribes it to text.
 
 Flex-FTR by **K5WH** (Walter Holmes) · questions: [www.k5wh.net/zoom](http://www.k5wh.net/zoom) — the K5WH ham radio help channel on Zoom, open 24/7 with a room full of hams ready to help.
 
 The app shows the same credit and Zoom link in its top-right corner, and the version number in the header.
+
+![Flex-FTR main window: schedule editor with Record audio and Transcribe toggles, the Schedules table, and the Transcript tab](docs/images/flex-ftr-main-window.png)
+
+*Flex-FTR v1.1.0 with a FLEX-8600 found on the network: the schedule editor (left) with the Record audio and ✎ Transcribe toggles, the Schedules list, and the Transcript tab with the Whisper model picker.*
 
 ## Features
 
