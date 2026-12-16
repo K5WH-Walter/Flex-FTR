@@ -95,18 +95,30 @@
     </div>
 
     <div class="rec-panel">
-      <button id="recToggle" class="rec-toggle" aria-pressed="false"><span class="dot"></span><span id="recLabel">Audio capture OFF</span></button>
-      <div id="recOpts" class="rec-opts disabled">
+      <div class="toggles">
+        <button id="recToggle" class="rec-toggle" aria-pressed="false"><span class="dot"></span><span id="recLabel">Record audio OFF</span></button>
+        <button id="trToggle" class="tr-toggle" aria-pressed="false"><span class="pen">✎</span><span id="trLabel">Transcribe OFF</span></button>
+      </div>
+
+      <div id="recOpts" class="rec-opts sub-opts">
         <label>Format
           <select id="fFormat"><option value="mp3">MP3</option><option value="wav">WAV (16-bit PCM)</option></select>
         </label>
         <label id="brWrap">Kbps
           <select id="fBitrate"><option>32</option><option>48</option><option selected>64</option><option>96</option><option>128</option></select>
         </label>
+      </div>
+
+      <div id="trOpts" class="tr-opts sub-opts">
+        <label class="chk"><input type="checkbox" id="fTrLive" checked> Show live on screen</label>
+        <label class="chk"><input type="checkbox" id="fTrFile" checked> Save transcript file (.txt)</label>
+      </div>
+
+      <div id="srcOpts" class="rec-opts src-opts disabled">
         <label>DAX ch
           <select id="fDax"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
         </label>
-        <label class="span-all chk txrow">
+        <label class="span-rest chk txrow">
           <span class="txline"><input type="checkbox" id="fTx"> Include my transmit audio <span class="muted">(DAX MIC)</span></span>
         </label>
         <label id="txGainWrap" class="span-all">TX audio level
@@ -162,8 +174,25 @@
   </section>
 
   <section class="card logcard">
-    <div class="card-h"><h2>Activity</h2></div>
-    <pre id="log"></pre>
+    <div class="card-h tabs-h">
+      <div class="tabs">
+        <button class="tab active" data-tab="log">Activity</button>
+        <button class="tab" data-tab="tr">Transcript <span id="trBadge" class="badge hidden">●</span></button>
+      </div>
+      <div id="trTools" class="tr-tools hidden">
+        <select id="trModel" title="Whisper speech-recognition model"></select>
+        <select id="trLang" title="Spoken language"></select>
+        <label class="inline chk" title="Also write .srt subtitle files (play them with the recording in VLC)"><input type="checkbox" id="trSrt"> .srt</label>
+        <button id="trFilesBtn" class="btn sm">✎ Transcribe files…</button>
+        <button id="trClearBtn" class="btn sm ghost">Clear</button>
+      </div>
+    </div>
+    <pre id="log" class="pane"></pre>
+    <div id="trPane" class="pane hidden">
+      <div id="trStatus" class="tr-status"></div>
+      <div id="trJobs"></div>
+      <div id="trLines" class="tr-lines"><div class="muted tr-empty">Live transcripts from schedules with ✎ Transcribe on appear here. Use <b>✎ Transcribe files…</b> to convert recordings you already have.</div></div>
+    </div>
   </section>
 </main>
 

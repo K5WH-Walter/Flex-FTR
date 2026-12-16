@@ -5,6 +5,7 @@ const api = window.ftr;
 let S = null;            // last state from main
 let editingId = null;
 let recOn = false;
+let trOn = false;
 let settingsLoaded = false;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -48,12 +49,22 @@ function setRec(on) {
   recOn = !!on;
   $('recToggle').classList.toggle('on', recOn);
   $('recToggle').setAttribute('aria-pressed', recOn);
-  $('recLabel').textContent = recOn ? 'Audio capture ON' : 'Audio capture OFF';
-  $('recOpts').classList.toggle('disabled', !recOn);
+  $('recLabel').textContent = recOn ? 'Record audio ON' : 'Record audio OFF';
+  syncFormat();
+}
+function setTr(on) {
+  trOn = !!on;
+  $('trToggle').classList.toggle('on', trOn);
+  $('trToggle').setAttribute('aria-pressed', trOn);
+  $('trLabel').textContent = trOn ? 'Transcribe ON' : 'Transcribe OFF';
+  syncFormat();
 }
 function syncFormat() {
   $('brWrap').style.display = $('fFormat').value === 'mp3' ? '' : 'none';
   $('txGainWrap').style.display = $('fTx').checked ? '' : 'none';
+  $('recOpts').classList.toggle('hidden', !recOn);
+  $('trOpts').classList.toggle('hidden', !trOn);
+  $('srcOpts').classList.toggle('disabled', !(recOn || trOn));
 }
 
 /* ---------------- form ---------------- */
@@ -66,6 +77,7 @@ function defaults() {
     date: dateStr(t, u), start: timeStr(t, u), stop: timeStr(t2, u), repeat: 'once',
     record: true, format: (S && S.settings.defaultFormat) || 'mp3', bitrate: (S && S.settings.bitrate) || 64,
     folder: (S && S.settings.defaultFolder) || '', txAudio: false, txGainDb: 0,
+    transcribe: false, trLive: true, trFile: true,
   };
 }
 function fillForm(e) {
@@ -76,6 +88,7 @@ function fillForm(e) {
   $('fDate').value = e.date; $('fStart').value = e.start; $('fStop').value = e.stop; $('fRepeat').value = e.repeat || 'once';
   setRec(e.record); $('fFormat').value = e.format || 'mp3'; $('fBitrate').value = String(e.bitrate || 64); $('fFolder').value = e.folder || '';
   $('fTx').checked = !!e.txAudio; $('fTxGain').value = String(e.txGainDb || 0);
+  setTr(!!e.transcribe); $('fTrLive').checked = e.trLive !== false; $('fTrFile').checked = e.trFile !== false;
   syncFormat();
   $('saveBtn').textContent = editingId ? 'Save changes' : 'Add schedule';
   $('editorTitle').textContent = editingId ? (e.name || 'Schedule') : 'New schedule';
@@ -89,6 +102,7 @@ function readForm() {
     stop: $('fStop').value, repeat: $('fRepeat').value, record: recOn, format: $('fFormat').value,
     bitrate: Number($('fBitrate').value), folder: $('fFolder').value.trim(),
     txAudio: $('fTx').checked, txGainDb: Number($('fTxGain').value),
+    transcribe: trOn, trLive: $('fTrLive').checked, trFile: $('fTrFile').checked,
   };
   if (editingId && S) { const cur = S.entries.find((x) => x.id === editingId); if (cur) e.enabled = cur.enabled; }
   return e;
@@ -98,7 +112,8 @@ function validate(e) {
   if (!e.date) return 'Pick a date.';
   if (!e.start || !e.stop) return 'Set both start and stop times.';
   if (e.start === e.stop) return 'Start and stop times are the same.';
-  if (e.record && !e.folder) return 'Choose a folder for the recordings.';
+  if ((e.record || (e.transcribe && e.trFile)) && !e.folder) return 'Choose a folder for the recordings and transcripts.';
+  if (e.transcribe && !e.trLive && !e.trFile) return 'Transcribe is on: choose Show live and/or Save transcript file.';
   return null;
 }
 async function save() {
@@ -115,7 +130,7 @@ async function save() {
 
 /* ---------------- table ---------------- */
 function statusCell(e) {
-  const cls = { Recording: 'rec', 'Recording TX': 'rectx', 'On air': 'air', Scheduled: 'sch', Done: 'done', Expired: 'exp', Disabled: 'dis', 'Starting…': 'air' }[e.status] || '';
+  const cls = { Recording: 'rec', 'Recording TX': 'rectx', Transcribing: 'trs', 'Transcribing TX': 'rectx', 'On air': 'air', Scheduled: 'sch', Done: 'done', Expired: 'exp', Disabled: 'dis', 'Starting…': 'air' }[e.status] || '';
   let extra = '';
   if (e.running) {
     extra = `<div class="sub">${hms(e.elapsed)}${e.record ? ' · ' + size(e.bytes) : ''}${e.txAudio && e.txSecs ? ' · TX ' + hms(e.txSecs).replace(/^00:/, '') : ''}${e.until ? ' · ends ' + timeStr(new Date(e.until), utc()) : ' · manual'}</div>`;
@@ -124,6 +139,14 @@ function statusCell(e) {
     extra = `<div class="sub">in ${s > 86400 ? Math.floor(s / 86400) + 'd ' : ''}${hms(s % 86400)}</div>`;
   }
   return `<span class="st ${cls}">${e.status.startsWith('Recording') ? '● ' : ''}${e.status}</span>${extra}`;
+}
+function captureCell(e) {
+  if (!e.record && !e.transcribe) return '<span class="muted">tune only</span>';
+  const b = [];
+  if (e.record) b.push(`<span class="fmt">${e.format.toUpperCase()}</span>`);
+  if (e.transcribe) b.push(`<span class="trb" title="Transcribe${e.trLive !== false ? ' · live' : ''}${e.trFile !== false ? ' · .txt file' : ''}">✎ ${e.trFile !== false ? 'TXT' : 'LIVE'}</span>`);
+  if (e.txAudio) b.push('<span class="txb" title="Includes my transmit audio">+TX</span>');
+  return b.join(' ') + ` <span class="muted">DAX ${e.dax}</span>`;
 }
 function renderTable() {
   const tb = $('tbody');
@@ -137,7 +160,7 @@ function renderTable() {
       <td>${esc(e.mode)}</td>
       <td class="mono">${esc(e.slice)}</td>
       <td class="mono when">${e.repeat === 'daily' ? '<span class="rpt">DAILY</span>' : esc(e.date)}<div>${esc(e.start)}–${esc(e.stop)}</div></td>
-      <td>${e.record ? `<span class="fmt">${e.format.toUpperCase()}</span> <span class="muted">DAX ${e.dax}</span>${e.txAudio ? ' <span class="txb" title="Includes my transmit audio">+TX</span>' : ''}` : '<span class="muted">tune only</span>'}</td>
+      <td>${captureCell(e)}</td>
       <td class="stc">${statusCell(e)}</td>
       <td class="acts">
         ${e.running ? '<button class="ib stop" data-a="stop" title="Stop">■</button>' : '<button class="ib go" data-a="start" title="Start now">▶</button>'}
@@ -243,6 +266,7 @@ $('stopAllBtn').addEventListener('click', async () => { await api.stopAll(); ref
 /* ---------------- editor buttons ---------------- */
 $('recToggle').addEventListener('click', () => setRec(!recOn));
 $('fTx').addEventListener('change', syncFormat);
+$('trToggle').addEventListener('click', () => setTr(!trOn));
 $('fFormat').addEventListener('change', () => { syncFormat(); api.saveSettings({ defaultFormat: $('fFormat').value }); });
 $('fSlice').addEventListener('change', () => { $('fDax').value = String($('fSlice').value.charCodeAt(0) - 64); });
 $('browseBtn').addEventListener('click', async () => {
@@ -261,6 +285,62 @@ $('stopBtn').addEventListener('click', async () => {
   if (!editingId) { msg('Nothing selected to stop — use ■ Stop all or the row button.', 'err'); return; }
   await api.stopEntry(editingId); refresh();
 });
+
+/* ---------------- transcript panel ---------------- */
+let activeTab = 'log';
+let TR = null;
+function showTab(t) {
+  activeTab = t;
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  $('log').classList.toggle('hidden', t !== 'log');
+  $('trPane').classList.toggle('hidden', t !== 'tr');
+  $('trTools').classList.toggle('hidden', t !== 'tr');
+  if (t === 'tr') $('trBadge').classList.add('hidden');
+}
+document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+function renderTr(info) {
+  if (!info) return;
+  TR = info;
+  setOptions($('trModel'), info.models.map((m) =>
+    `<option value="${esc(m.id)}">${esc(m.label)} · ${m.installed ? '✓ installed' : '~' + m.mb + ' MB'}</option>`).join(''));
+  if (document.activeElement !== $('trModel')) $('trModel').value = info.model;
+  setOptions($('trLang'), info.languages.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join(''));
+  if (document.activeElement !== $('trLang')) $('trLang').value = info.language;
+  $('trLang').classList.toggle('hidden', String(info.model).endsWith('.en'));
+  if (document.activeElement !== $('trSrt')) $('trSrt').checked = !!(S && S.settings.trSrt);
+
+  const cur = info.models.find((m) => m.id === info.model);
+  let html;
+  if (info.state === 'downloading') html = `<span class="spin">⇩</span> ${esc(info.message)} <span class="bar"><i style="width:${info.pct}%"></i></span>`;
+  else if (info.state === 'loading') html = `<span class="spin">⟳</span> ${esc(info.message)}`;
+  else if (info.state === 'error') html = `<span class="err">⚠ ${esc(info.message)}</span>`;
+  else if (info.state === 'ready') html = `<span class="ok">●</span> ${esc(info.message)} · runs on this computer, no internet needed`;
+  else html = cur && cur.installed ? `Whisper ${esc(cur.id)} installed · loads on first use`
+    : `The Whisper ${esc(info.model)} model (~${cur ? cur.mb : '?'} MB) downloads once, the first time you transcribe. <button id="trGetBtn" class="btn sm">Download now</button>`;
+  if ($('trStatus').dataset.html !== html) { $('trStatus').dataset.html = html; $('trStatus').innerHTML = html; const g = $('trGetBtn'); if (g) g.onclick = () => api.trPreload(); }
+  $('trJobs').innerHTML = info.jobs.map((j) =>
+    `<div class="job"><span>✎ ${esc(j.name)}</span><span class="bar"><i style="width:${j.pct}%"></i></span><span class="mono">${j.pct}%</span><button class="ib" data-cancel="${esc(j.sid)}" title="Cancel">✕</button></div>`).join('');
+}
+$('trJobs').addEventListener('click', (ev) => { const sid = ev.target.dataset.cancel; if (sid) api.trCancel(sid); });
+$('trModel').addEventListener('change', async () => { renderTr(await api.trSettings({ trModel: $('trModel').value })); });
+$('trLang').addEventListener('change', async () => { renderTr(await api.trSettings({ trLanguage: $('trLang').value })); });
+$('trSrt').addEventListener('change', async () => { await api.trSettings({ trSrt: $('trSrt').checked }); refresh(); });
+$('trFilesBtn').addEventListener('click', async () => { const ids = await api.trPickFiles(); if (ids.length) showTab('tr'); });
+$('trClearBtn').addEventListener('click', () => { $('trLines').innerHTML = ''; });
+
+function addTranscript(g) {
+  const box = $('trLines');
+  const empty = box.querySelector('.tr-empty'); if (empty) empty.remove();
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+  const div = document.createElement('div');
+  div.className = 'tl' + (g.label === 'TX' ? ' tx' : '');
+  div.innerHTML = `<span class="tw mono">${esc(g.when)}</span><span class="tn">${esc(g.name)}</span>${g.label ? `<span class="tlb ${g.label === 'TX' ? 'tx' : 'rx'}">${esc(g.label)}</span>` : ''}<span class="tt">${esc(g.text)}</span>`;
+  box.appendChild(div);
+  while (box.children.length > 1500) box.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  if (activeTab !== 'tr') $('trBadge').classList.remove('hidden');
+}
 
 /* ---------------- log ---------------- */
 function addLog(line) {
@@ -281,6 +361,9 @@ function addLog(line) {
   fillForm(defaults());
   (await api.getLog()).forEach(addLog);
   api.onLog(addLog);
-  api.onState((s) => { S = s; renderHeader(); renderTable(); });
+  api.onState((s) => { S = s; renderHeader(); renderTable(); renderTr(s.transcription); });
+  api.onTranscript(addTranscript);
+  api.onTrStatus(renderTr);
+  renderTr(S.transcription);
   tickClocks(); setInterval(tickClocks, 250);
 })();

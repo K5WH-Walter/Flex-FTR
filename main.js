@@ -5,10 +5,11 @@ const path = require('path');
 const { FlexRadio, FlexDiscovery } = require('./src/flexradio');
 const { Scheduler } = require('./src/scheduler');
 const { Store } = require('./src/store');
+const { TranscriptionService } = require('./src/transcription');
 
 const ZOOM_URL = 'http://www.k5wh.net/zoom'; // the www is needed for the redirect
 let win = null;
-let store, radio, discovery, scheduler, psbId = null;
+let store, radio, discovery, scheduler, transcriber, psbId = null;
 const logLines = [];
 
 function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
@@ -31,6 +32,7 @@ function state() {
     slices: radio.sliceList(),
     entries: scheduler.snapshot(),
     settings: store.settings,
+    transcription: transcriber.info(),
     now: Date.now(),
   };
 }
@@ -64,10 +66,19 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'), {
     radioHost: '', station: 'auto', timeBase: 'local', createSlice: true,
     defaultFolder: path.join(app.getPath('music'), 'Flex-FTR'), defaultFormat: 'mp3', bitrate: 64,
+    trModel: 'base.en', trLanguage: '', trSrt: false,
   });
   radio = new FlexRadio();
   discovery = new FlexDiscovery();
-  scheduler = new Scheduler({ radio, store });
+  transcriber = new TranscriptionService({
+    modelRoot: path.join(app.getPath('userData'), 'models'),
+    vadModel: path.join(__dirname, 'assets', 'silero_vad.onnx'),
+    settings: store.settings,
+  });
+  scheduler = new Scheduler({ radio, store, transcriber });
+  transcriber.on('log', log);
+  transcriber.on('status', (s) => send('trStatus', s));
+  transcriber.on('segment', (g) => send('transcript', g));
 
   radio.on('log', log);
   scheduler.on('log', log);
@@ -124,6 +135,21 @@ app.whenReady().then(() => {
     }
     return state();
   });
+  ipcMain.handle('tr:settings', (_e, s) => {
+    Object.assign(store.settings, s); store.save();
+    transcriber.configure();
+    return transcriber.info();
+  });
+  ipcMain.handle('tr:preload', () => { transcriber.preload(); return true; });
+  ipcMain.handle('tr:pickFiles', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Transcribe recordings', defaultPath: store.settings.defaultFolder,
+      properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: ['mp3', 'wav'] }],
+    });
+    if (r.canceled) return [];
+    return r.filePaths.map((f) => transcriber.transcribeFile(f));
+  });
+  ipcMain.handle('tr:cancel', (_e, sid) => { transcriber.cancel(sid); return true; });
   ipcMain.handle('entry:save', (_e, entry) => { const e = scheduler.upsert(entry); log(`Saved schedule "${e.name || e.freq + ' MHz'}"`); return e; });
   ipcMain.handle('entry:delete', (_e, id) => { scheduler.remove(id); return true; });
   ipcMain.handle('entry:enable', (_e, id, on) => { scheduler.setEnabled(id, on); return true; });
@@ -149,6 +175,7 @@ app.on('before-quit', async (ev) => {
   if (quitting || !scheduler || scheduler.runs.size === 0) return;
   ev.preventDefault(); quitting = true;
   await scheduler.stopAll('application exit');
+  await transcriber.shutdown().catch(() => {});
   app.quit();
 });
 app.on('window-all-closed', () => app.quit());

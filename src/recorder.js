@@ -87,9 +87,9 @@ function buildFileName(entry, when = new Date()) {
   return `Flex-FTR_${name ? name + '_' : ''}${freq}_${entry.mode || ''}_${stamp}.${entry.format === 'wav' ? 'wav' : 'mp3'}`;
 }
 
-function createRecorder(entry, sampleRate) {
+function createRecorder(entry, sampleRate, filePath = null) {
   fs.mkdirSync(entry.folder, { recursive: true });
-  const file = path.join(entry.folder, buildFileName(entry));
+  const file = filePath || path.join(entry.folder, buildFileName(entry));
   return entry.format === 'wav'
     ? new WavWriter(file, sampleRate)
     : new Mp3Writer(file, sampleRate, Number(entry.bitrate) || 64);

@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('ftr', {
   pickFolder: (cur) => ipcRenderer.invoke('dialog:folder', cur),
   openFolder: (p) => ipcRenderer.invoke('shell:openFolder', p),
   showFile: (p) => ipcRenderer.invoke('shell:showFile', p),
+  trSettings: (s) => ipcRenderer.invoke('tr:settings', s),
+  trPreload: () => ipcRenderer.invoke('tr:preload'),
+  trPickFiles: () => ipcRenderer.invoke('tr:pickFiles'),
+  trCancel: (sid) => ipcRenderer.invoke('tr:cancel', sid),
+  onTranscript: (fn) => ipcRenderer.on('transcript', (_e, g) => fn(g)),
+  onTrStatus: (fn) => ipcRenderer.on('trStatus', (_e, s) => fn(s)),
   onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s)),
   onLog: (fn) => ipcRenderer.on('log', (_e, l) => fn(l)),
 });

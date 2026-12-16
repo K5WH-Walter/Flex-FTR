@@ -1,8 +1,8 @@
 {
   "name": "flex-ftr",
   "productName": "Flex-FTR",
-  "version": "1.0.3",
-  "description": "Flex-FTR \u2014 Flex Timer Recorder: scheduled tuning and DAX audio recording (MP3/WAV) for FlexRadio 6000/8000/Aurora",
+  "version": "1.1.0",
+  "description": "Flex-FTR \u2014 Flex Timer Recorder: scheduled tuning, DAX audio recording (MP3/WAV) and Whisper transcription for FlexRadio 6000/8000/Aurora",
   "main": "main.js",
   "author": {
     "name": "Walter Holmes K5WH",
@@ -18,10 +18,15 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "test:tx": "node tools/tx-test.js"
+    "test:tx": "node tools/tx-test.js",
+    "test:transcribe": "node tools/transcribe-test.js"
   },
   "dependencies": {
-    "@breezystack/lamejs": "^1.2.7"
+    "@breezystack/lamejs": "^1.2.7",
+    "mpg123-decoder": "^1.0.3",
+    "sherpa-onnx-node": "^2.0.4",
+    "tar-stream": "^3.3.0",
+    "unbzip2-stream": "^1.4.3"
   },
   "devDependencies": {
     "electron": "^33.4.11",
@@ -35,6 +40,7 @@
       "preload.js",
       "src/**",
       "renderer/**",
+      "assets/**",
       "build/icon.png",
       "package.json"
     ],
@@ -92,7 +98,8 @@
       "icon": "build/icon.png",
       "artifactName": "Flex-FTR-${version}-${arch}.${ext}",
       "maintainer": "Walter Holmes K5WH <K5WH-Walter@users.noreply.github.com>"
-    }
+    },
+    "asar": false
   },
   "homepage": "https://github.com/K5WH-Walter/Flex-FTR",
   "repository": {

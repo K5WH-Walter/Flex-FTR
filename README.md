@@ -31,6 +31,34 @@ The app shows the same credit and Zoom link in its top-right corner, and the ver
 
 Files are named like: `Flex-FTR_20m_FT8_14.0740MHz_DIGU_20261213_031900Z.mp3` (UTC timestamp).
 
+## Transcription (speech to text)
+
+Flex-FTR can turn what it hears into text using OpenAI's **Whisper** speech-recognition model,
+running **on your own computer**: no cloud service, no account, no cost per use, and it works offline.
+
+- **✎ Transcribe** toggle on each schedule, independent of **Record audio** (you can do either or both):
+  - **Show live on screen**: lines appear in the **Transcript** tab as each over finishes (long overs show up in ≤15-second pieces)
+  - **Save transcript file (.txt)**: written next to the recording with the same name, one timestamped line per utterance
+- With **Include my transmit audio** on, lines are tagged **RX** or **TX**, so the transcript reads like a QSO log:
+  ```
+  [14:48:00Z] TX: CQ CQ 20 meters, this is K5WH ...
+  [14:48:06Z] RX: K5WH, this is ... you're 5 and 9 in ...
+  ```
+- **✎ Transcribe files…** (Transcript tab) converts recordings you already have, MP3 or WAV,
+  your Flex-FTR recordings or any other, several at once, with a progress bar and cancel.
+  The .txt is saved next to each file.
+- **.srt** option: also writes subtitle files; open the recording in VLC and the words play along with the audio.
+- **Model** (Transcript tab): Tiny / Base / Small, English-only or multilingual (with language choice or
+  auto-detect). The chosen model downloads **once** (≈120–640 MB, from the sherpa-onnx releases on GitHub) the first
+  time you transcribe, or click *Download now*. **Base — English** is the default and a good balance;
+  **Small** is more accurate on weak signals but needs a faster PC.
+- Speech is found with the Silero voice-activity detector, so band noise and dead air between overs are skipped
+  rather than turned into made-up words. Transcription runs in a background thread and never interrupts recording.
+
+Tips: SSB with a clean, well-filtered signal transcribes well; weak or noisy signals produce gaps and errors,
+just as they would for a human listener. Callsigns and phonetics are hit-and-miss. Digital modes (FT8, etc.)
+are not speech, so leave Transcribe off for them.
+
 ## How it works
 
 Flex-FTR talks directly to the radio's SmartSDR TCP API (port 4992). At start time it:
@@ -70,6 +98,10 @@ macOS builds are unsigned; if macOS says the app is damaged, run `xattr -cr /App
 npm run fake-radio     # terminal 1: simulated FLEX-8600 on 127.0.0.1 (sends a test tone on DAX)
 npm start              # terminal 2: connect to 127.0.0.1
 npm run test:engine    # optional: headless scheduler + recorder test against the fake radio
+npm run test:tx        # transmit-audio capture test (fake radio keys up 3 s of every 10 s)
+# transcription with real speech: give the fake radio WAV files to play as RX and TX audio
+node tools/fake-radio.js --rx-wav rx.wav --tx-wav tx.wav --tx-every 20000 --tx-for 7000 --noise 0.02
+node tools/transcribe-test.js
 ```
 
 ## Firewall notes
@@ -82,6 +114,12 @@ finishes with "No audio arrived", the firewall is the first thing to check.
 Schedules and settings are stored in `flex-ftr.json` in the app's user-data folder
 (Windows: `%APPDATA%\Flex-FTR`, macOS: `~/Library/Application Support/Flex-FTR`, Linux: `~/.config/Flex-FTR`).
 Default recording folder: `Music/Flex-FTR`.
+
+## Credits
+
+Speech recognition: [Whisper](https://github.com/openai/whisper) (OpenAI, MIT) run with
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); voice detection: [Silero VAD](https://github.com/snakers4/silero-vad) (MIT);
+MP3 decoding: [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders) (mpg123, LGPL-2.1); MP3 encoding: lamejs (LGPL).
 
 ## License
 

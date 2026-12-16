@@ -11,7 +11,30 @@
 const net = require('net');
 const dgram = require('dgram');
 
-const HOST = process.argv.includes('--host') ? process.argv[process.argv.indexOf('--host') + 1] : '127.0.0.1';
+const arg = (k) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : null);
+const HOST = arg('--host') || '127.0.0.1';
+// Optional speech instead of tones (16-bit PCM WAV files): --rx-wav a.wav --tx-wav b.wav [--noise 0.02]
+function loadWav24k(file) {
+  if (!file) return null;
+  const b = require('fs').readFileSync(file);
+  let p = 12, rate = 16000, ch = 1, data = null;
+  while (p + 8 <= b.length) {
+    const id = b.toString('ascii', p, p + 4), len = b.readUInt32LE(p + 4);
+    if (id === 'fmt ') { ch = b.readUInt16LE(p + 10); rate = b.readUInt32LE(p + 12); }
+    if (id === 'data') { data = b.subarray(p + 8, p + 8 + len); break; }
+    p += 8 + len + (len & 1);
+  }
+  const n = Math.floor(data.length / 2 / ch), src = new Float32Array(n);
+  for (let i = 0; i < n; i++) src[i] = data.readInt16LE(i * 2 * ch) / 32768;
+  const out = new Float32Array(Math.floor(n * 24000 / rate));
+  for (let i = 0; i < out.length; i++) { const x = i * rate / 24000, k = Math.floor(x), f = x - k; out[i] = (src[k] || 0) * (1 - f) + (src[k + 1] || 0) * f; }
+  // 1.5 s gap between repeats
+  const gap = new Float32Array(36000), all = new Float32Array(out.length + gap.length); all.set(out); return all;
+}
+const RX_AUDIO = loadWav24k(arg('--rx-wav'));
+const TX_AUDIO = loadWav24k(arg('--tx-wav'));
+const NOISE = Number(arg('--noise') || 0);
+const TX_EVERY = Number(arg('--tx-every') || 10000), TX_FOR = Number(arg('--tx-for') || 3000);
 const GUI = { handle: 0x11111111, id: 'AAAAAAAA-1111-2222-3333-444444444444' };
 const slices = { 0: { letter: 'A', freq: 14.074, mode: 'DIGU', dax: 0, tx: 1 }, 1: { letter: 'B', freq: 7.074, mode: 'DIGU', dax: 0 } };
 const streams = new Map(); // id -> {ch}
@@ -89,7 +112,14 @@ setInterval(() => {
     b.writeUInt32BE(id, 4); b.writeUInt32BE(0x00001C2D, 8); b.writeUInt32BE(0x534C03E3, 12);
     for (let i = 0; i < FRAMES; i++) {
       const live = st.mic ? transmitting : !transmitting;     // real radios mute RX during TX
-      const v = live ? 0.3 * Math.sin(st.phase) : 0; st.phase += 2 * Math.PI * (st.mic ? 1800 : 500 + 250 * st.ch) / 24000;
+      const wav = st.mic ? TX_AUDIO : RX_AUDIO;
+      st.idx = st.idx || 0;
+      let v = 0;
+      if (live) {
+        if (wav) { v = wav[st.idx % wav.length] * 0.8; st.idx++; } else v = 0.3 * Math.sin(st.phase);
+        if (NOISE && !st.mic) v += (Math.random() * 2 - 1) * NOISE;
+      }
+      st.phase += 2 * Math.PI * (st.mic ? 1800 : 500 + 250 * st.ch) / 24000;
       b.writeFloatBE(v, 28 + i * 8); b.writeFloatBE(v, 32 + i * 8);
     }
     udp.send(b, udpTarget.port, udpTarget.address);
@@ -109,7 +139,7 @@ disc.bind(() => {
 
 // simulated PTT: transmit 3 s out of every 10 s
 setInterval(() => {
-  const now = Date.now() % 10000 < 3000;
+  const now = TX_FOR > 0 && Date.now() % TX_EVERY < TX_FOR;
   if (now === transmitting) return;
   transmitting = now;
   for (const S of txSubs) S(`interlock state=${now ? 'TRANSMITTING' : 'READY'} tx_client_handle=0x11111111`);

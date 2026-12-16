@@ -2,7 +2,8 @@
 /* Flex-FTR — schedule engine: watches the clock, sets up the radio, runs recordings */
 const EventEmitter = require('events');
 const crypto = require('crypto');
-const { createRecorder } = require('./recorder');
+const path = require('path');
+const { createRecorder, buildFileName } = require('./recorder');
 const { DAX_SAMPLE_RATE } = require('./flexradio');
 
 const DAY = 86400000;
@@ -44,29 +45,34 @@ function windowFor(e, now, utc) {
 }
 
 class Scheduler extends EventEmitter {
-  constructor({ radio, store }) {
+  constructor({ radio, store, transcriber = null }) {
     super();
-    this.radio = radio; this.store = store;
+    this.radio = radio; this.store = store; this.tr = transcriber;
     this.runs = new Map();            // entryId -> run state
     this.retryAt = new Map();
     this.timer = null;
     radio.on('audio', (streamId, samples) => {
       const micId = this.radio.micStreamId;
       for (const r of this.runs.values()) {
-        if (!r.rec) continue;
+        if (!r.rec && !r.trSid) continue;
         const txNow = r.txCapture && this.radio.transmitting && this.radio.isTxSlice(r.sliceIdx);
+        let out = null;
         if (streamId === r.streamId && !txNow) {          // receive audio
-          r.rec.write(samples); r.samples += samples.length;
+          out = samples;
         } else if (txNow && streamId === micId) {         // my transmit audio
-          let out = samples;
+          out = samples;
           if (r.txGain !== 1) { out = new Float32Array(samples.length); for (let i = 0; i < samples.length; i++) out[i] = samples[i] * r.txGain; }
-          r.rec.write(out); r.samples += samples.length; r.txSamples += samples.length;
+          r.txSamples += samples.length;
         }
+        if (!out) continue;
+        r.samples += out.length;
+        if (r.rec) r.rec.write(out);
+        if (r.trSid && this.tr) this.tr.feed(r.trSid, out, txNow ? 'TX' : 'RX');
       }
     });
     radio.on('tx', (on) => {
-      const caps = [...this.runs.values()].filter((r) => r.rec && r.txCapture);
-      if (caps.length) this.log(on ? '⇧ TX — recording your transmit audio' : '⇩ RX — back to receive audio');
+      const caps = [...this.runs.values()].filter((r) => (r.rec || r.trSid) && r.txCapture);
+      if (caps.length) this.log(on ? '⇧ TX — capturing your transmit audio' : '⇩ RX — back to receive audio');
       this.emit('update');
     });
     radio.on('disconnected', () => {
@@ -150,30 +156,41 @@ class Scheduler extends EventEmitter {
     if (this.runs.has(id)) return;
     const e = this.entries.find((x) => x.id === id);
     if (!e) throw new Error('Unknown schedule entry');
+    const wantAudio = !!(e.record || e.transcribe);
     const run = { id, auto, until, startedAt: Date.now(), samples: 0, txSamples: 0, rec: null, streamId: null, file: null, sliceIdx: null, error: null,
-      txCapture: !!(e.record && e.txAudio), txGain: Math.pow(10, (Number(e.txGainDb) || 0) / 20), micHeld: false };
+      txCapture: !!(wantAudio && e.txAudio), txGain: Math.pow(10, (Number(e.txGainDb) || 0) / 20), micHeld: false, trSid: null, transcript: null };
     this.runs.set(id, run);
     this.emit('update');
     try {
       await this.ensureRadio();
       const idx = await this.radio.getOrCreateSlice(e.slice || 'A', e.freq, e.mode, this.settings.createSlice !== false);
       run.sliceIdx = idx;
-      await this.radio.tuneSlice(idx, e.freq, e.mode, e.record ? e.dax : null);
+      await this.radio.tuneSlice(idx, e.freq, e.mode, wantAudio ? e.dax : null);
       this.log(`▶ "${this.label(id)}": slice ${e.slice} → ${Number(e.freq).toFixed(6)} MHz ${e.mode}${auto ? '' : ' (manual)'}`);
-      if (e.record) {
-        run.rec = createRecorder(e, DAX_SAMPLE_RATE);
-        run.file = run.rec.file;
+      if (wantAudio) {
+        require('fs').mkdirSync(e.folder, { recursive: true });
+        const base = path.join(e.folder, buildFileName(e, new Date(run.startedAt)).replace(/\.[a-z0-9]+$/i, ''));
+        if (e.record) { run.rec = createRecorder(e, DAX_SAMPLE_RATE, base + (e.format === 'wav' ? '.wav' : '.mp3')); run.file = run.rec.file; }
         run.streamId = await this.radio.createDaxStream(e.dax);
         if (run.txCapture) {
           try { await this.radio.acquireMic(); run.micHeld = true; }
-          catch (err) { run.txCapture = false; this.log(`⚠ Transmit audio not available (${err.message}) — recording receive only`); }
+          catch (err) { run.txCapture = false; this.log(`⚠ Transmit audio not available (${err.message}) — receive audio only`); }
         }
-        this.log(`● Recording DAX ${e.dax}${run.txCapture ? ' + my TX audio (DAX MIC)' : ''} → ${run.file}`);
+        if (e.transcribe && this.tr) {
+          run.trSid = `${id}@${run.startedAt}`;
+          const saveTxt = e.trFile !== false;
+          run.transcript = saveTxt ? base + '.txt' : null;
+          this.tr.openLive(run.trSid, { rate: DAX_SAMPLE_RATE, label: 'RX', name: e.name || `${e.freq} MHz`, startMs: run.startedAt,
+            live: e.trLive !== false, txt: run.transcript, srt: saveTxt && this.settings.trSrt ? base + '.srt' : null, freq: e.freq, mode: e.mode });
+        }
+        const what = [e.record ? `recording → ${run.file}` : null, e.transcribe ? `transcribing${run.transcript ? ' → ' + run.transcript : ' (live view)'}` : null].filter(Boolean).join(', ');
+        this.log(`● DAX ${e.dax}${run.txCapture ? ' + my TX audio (DAX MIC)' : ''}: ${what}`);
       }
     } catch (err) {
       if (run.rec) { try { await run.rec.close(); } catch (_) {} }
       if (run.streamId) await this.radio.removeStream(run.streamId).catch(() => {});
       if (run.micHeld) await this.radio.releaseMic().catch(() => {});
+      if (run.trSid && this.tr) this.tr.closeLive(run.trSid);
       this.runs.delete(id);
       this.emit('update');
       throw err;
@@ -194,6 +211,7 @@ class Scheduler extends EventEmitter {
     }
     if (run.streamId) await this.radio.removeStream(run.streamId);
     if (run.micHeld) await this.radio.releaseMic();
+    if (run.trSid && this.tr) this.tr.closeLive(run.trSid);
     if (run.rec) {
       try { await run.rec.close(); } catch (e) { this.log(`Closing file failed: ${e.message}`); }
       const secs = Math.round(run.samples / DAX_SAMPLE_RATE);
@@ -215,7 +233,7 @@ class Scheduler extends EventEmitter {
       let status = 'Idle', next = null;
       if (run) {
         const txNow = run.txCapture && this.radio.transmitting && this.radio.isTxSlice(run.sliceIdx);
-        status = run.rec ? (txNow ? 'Recording TX' : 'Recording') : 'On air';
+        status = run.rec ? (txNow ? 'Recording TX' : 'Recording') : run.trSid ? (txNow ? 'Transcribing TX' : 'Transcribing') : 'On air';
         return Object.assign({}, e, {
           status, running: true, file: run.file,
           elapsed: Math.round((now - run.startedAt) / 1000),
