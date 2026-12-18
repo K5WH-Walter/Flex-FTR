@@ -12,6 +12,17 @@ let win = null;
 let store, radio, discovery, scheduler, transcriber, psbId = null;
 const logLines = [];
 
+/* macOS blocks local-network access until the user allows it (Privacy & Security > Local Network) */
+const MAC_LAN_HINT = 'macOS may be blocking Flex-FTR from your local network. Open System Settings → Privacy & Security → Local Network, turn Flex-FTR ON, then quit and reopen Flex-FTR.';
+function explainConnectError(e) {
+  if (process.platform !== 'darwin') return e;
+  if (/EHOSTUNREACH|ENETUNREACH|EPERM|EACCES|ECONNREFUSED|Timed out/i.test(e.message || '')) {
+    const err = new Error(`${e.message}. ${MAC_LAN_HINT}`);
+    return err;
+  }
+  return e;
+}
+
 function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
 function log(msg) {
   const line = `${new Date().toISOString().slice(11, 19)}Z  ${msg}`;
@@ -98,7 +109,7 @@ app.whenReady().then(() => {
     if (!recording && psbId !== null) { powerSaveBlocker.stop(psbId); psbId = null; }
   });
   discovery.on('change', pushState);
-  discovery.on('error', (e) => log(`Discovery: ${e.message} (enter the radio IP manually)`));
+  discovery.on('error', (e) => log(`Discovery: ${e.message} (enter the radio IP manually)${process.platform === 'darwin' ? ' — ' + MAC_LAN_HINT : ''}`));
   discovery.start();
   scheduler.start();
   setInterval(pushState, 1000);
@@ -116,7 +127,8 @@ app.whenReady().then(() => {
   ipcMain.handle('log:get', () => logLines);
   ipcMain.handle('radio:connect', async (_e, host) => {
     store.settings.radioHost = host; store.settings.autoConnect = true; store.save();
-    await radio.connect(host);
+    try { await radio.connect(host); }
+    catch (e) { const x = explainConnectError(e); log(`Connect to ${host} failed: ${x.message}`); throw x; }
     await radio.applyStation(store.settings.station || 'auto');
     return state();
   });
@@ -165,7 +177,7 @@ app.whenReady().then(() => {
 
   createWindow();
   if (store.settings.radioHost && store.settings.autoConnect) {
-    radio.connect(store.settings.radioHost).then(() => radio.applyStation(store.settings.station)).catch((e) => log(`Auto-connect failed: ${e.message}`));
+    radio.connect(store.settings.radioHost).then(() => radio.applyStation(store.settings.station)).catch((e) => log(`Auto-connect failed: ${explainConnectError(e).message}`));
   }
   log(`Flex-FTR v${app.getVersion()} by K5WH started — questions: www.k5wh.net/zoom`);
 });

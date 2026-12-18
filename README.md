@@ -95,7 +95,20 @@ npm start
 Build installers locally: `npm run dist:win` / `dist:mac` / `dist:linux`.
 Or push a tag (`git tag v1.0.0 && git push --tags`) — the included GitHub Actions workflow builds
 Windows (installer + portable), macOS (x64 + arm64 DMG) and Linux (AppImage + deb) and attaches them to the release.
-macOS builds are unsigned; if macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app`.
+macOS builds are signed ad hoc (no Apple Developer certificate); if macOS says the app is damaged or can't be
+opened, run `xattr -cr /Applications/Flex-FTR.app`.
+
+### macOS: allow Local Network access
+
+macOS 15 and later (including 26 Tahoe) block apps from reaching devices on your home network until you allow it.
+The first time Flex-FTR starts, macOS asks **"Flex-FTR would like to find and connect to devices on your local network"**,
+so click **Allow**. If you missed it, or the radio can't be reached even by IP address:
+
+1. Open **System Settings → Privacy & Security → Local Network**
+2. Turn **Flex-FTR** on
+3. Quit Flex-FTR completely (⌘Q) and open it again
+
+Flex-FTR shows this reminder in the Activity log if a connection on a Mac is blocked.
 
 ## Testing without a radio
 

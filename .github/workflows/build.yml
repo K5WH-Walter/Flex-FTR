@@ -32,7 +32,9 @@ jobs:
           | Linux | `.AppImage` or `.deb` |
 
           Each platform's files are added as soon as that build finishes; macOS can lag when GitHub's Mac runners are busy.
-          macOS builds are unsigned. If macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app` in Terminal.
+          macOS: if macOS says the app is damaged, run `xattr -cr /Applications/Flex-FTR.app` in Terminal.
+          On first launch click **Allow** when macOS asks to find devices on your local network (or turn Flex-FTR on in
+          System Settings → Privacy & Security → Local Network), otherwise the radio can't be reached.
 
           Questions: [www.k5wh.net/zoom](http://www.k5wh.net/zoom) — the K5WH ham radio help channel, open 24/7.
           NOTES

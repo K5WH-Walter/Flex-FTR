@@ -1,7 +1,7 @@
 {
   "name": "flex-ftr",
   "productName": "Flex-FTR",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Flex-FTR \u2014 Flex Timer Recorder: scheduled tuning, DAX audio recording (MP3/WAV) and Whisper transcription for FlexRadio 6000/8000/Aurora",
   "main": "main.js",
   "author": {
@@ -84,7 +84,12 @@
         }
       ],
       "category": "public.app-category.utilities",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Flex-FTR connects to your FlexRadio on the local network to find it, tune it on schedule, and receive its DAX audio for recording and transcription."
+      },
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "dmg": {
       "artifactName": "Flex-FTR-${version}-${arch}.${ext}"
@@ -99,7 +104,8 @@
       "artifactName": "Flex-FTR-${version}-${arch}.${ext}",
       "maintainer": "Walter Holmes K5WH <K5WH-Walter@users.noreply.github.com>"
     },
-    "asar": false
+    "asar": false,
+    "afterPack": "build/afterPack.js"
   },
   "homepage": "https://github.com/K5WH-Walter/Flex-FTR",
   "repository": {
