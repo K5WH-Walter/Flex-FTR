@@ -16,10 +16,12 @@ const logLines = [];
 const MAC_LAN_HINT = 'macOS may be blocking Flex-FTR from your local network. Open System Settings → Privacy & Security → Local Network, turn Flex-FTR ON, then quit and reopen Flex-FTR.';
 function explainConnectError(e) {
   if (process.platform !== 'darwin') return e;
-  if (/EHOSTUNREACH|ENETUNREACH|EPERM|EACCES|ECONNREFUSED|Timed out/i.test(e.message || '')) {
-    const err = new Error(`${e.message}. ${MAC_LAN_HINT}`);
-    return err;
+  const m = e.message || '';
+  if (/Timed out|ETIMEDOUT/i.test(m)) {
+    // no answer at all: almost always the network path or a wrong IP, not the macOS permission
+    return new Error(`${m}. Check the radio's IP address and that this Mac is on the same network as the radio (not a guest Wi-Fi or a VPN that can't reach it). If the network is fine: ${MAC_LAN_HINT}`);
   }
+  if (/EHOSTUNREACH|ENETUNREACH|EPERM|EACCES/i.test(m)) return new Error(`${m}. ${MAC_LAN_HINT}`);
   return e;
 }
 
