@@ -9,9 +9,9 @@ Flex-FTR by **K5WH** (Walter Holmes) · questions: [www.k5wh.net/zoom](http://ww
 
 The app shows the same credit and Zoom link in its top-right corner, and the version number in the header.
 
-![Flex-FTR main window: schedule editor with Record audio and Transcribe toggles, the Schedules table, and the Transcript tab](docs/images/flex-ftr-main-window.png)
+![Flex-FTR main window: connected to a FLEX-8600, recording and live-transcribing a 20 m SSB QSO](docs/images/flex-ftr-main-window.png)
 
-*Flex-FTR v1.1.0 with a FLEX-8600 found on the network: the schedule editor (left) with the Record audio and ✎ Transcribe toggles, the Schedules list, and the Transcript tab with the Whisper model picker.*
+*Flex-FTR v1.1.1 connected to a FLEX-8600, recording a 20 m SSB contact on slice A to MP3 while the Transcript tab shows it as text, live, with the Whisper base.en model running on the PC.*
 
 ## Features
 
